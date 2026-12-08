@@ -1,0 +1,7 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+pc-server/history.jsonl
+pc-server/token.txt

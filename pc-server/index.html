@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Biến động số dư</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --text:#1d2433; --muted:#6b7280; --in:#0a7d3c; --out:#c0262d; --line:#e5e7eb; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14161a; --card:#1e2127; --text:#e8eaed; --muted:#9aa0a6; --in:#4ade80; --out:#f87171; --line:#2d3139; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  header { position:sticky; top:0; background:var(--card); border-bottom:1px solid var(--line); padding:12px 20px;
+           display:flex; gap:16px; align-items:center; flex-wrap:wrap; z-index:1; }
+  h1 { font-size:18px; margin:0; flex:1; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:#9ca3af; margin-right:6px; }
+  .dot.on { background:#22c55e; }
+  label { color:var(--muted); font-size:14px; user-select:none; }
+  button { font:inherit; padding:6px 12px; border-radius:6px; border:1px solid var(--line); background:var(--card); color:var(--text); cursor:pointer; }
+  .sum { display:flex; gap:24px; padding:14px 20px 0; color:var(--muted); font-size:14px; }
+  .sum b { color:var(--text); font-size:17px; font-variant-numeric:tabular-nums; }
+  main { padding:14px 20px 40px; max-width:900px; }
+  .item { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 16px; margin-bottom:10px;
+          display:grid; grid-template-columns:1fr auto; gap:2px 16px; }
+  .item.new { animation:flash 2s ease-out; }
+  @keyframes flash { from { box-shadow:0 0 0 3px #22c55e; } to { box-shadow:0 0 0 0 transparent; } }
+  .amt { font-size:22px; font-weight:650; font-variant-numeric:tabular-nums; text-align:right; }
+  .amt.in { color:var(--in); } .amt.out { color:var(--out); }
+  .app { font-weight:600; }
+  .meta { color:var(--muted); font-size:13px; }
+  .raw { grid-column:1/-1; color:var(--muted); font-size:13px; white-space:pre-wrap; word-break:break-word; }
+  .desc { grid-column:1/-1; }
+  .empty { color:var(--muted); text-align:center; padding:60px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span id="dot" class="dot"></span>Biến động số dư</h1>
+  <label><input type="checkbox" id="optSpeak" checked> Đọc số tiền</label>
+  <label><input type="checkbox" id="optBeep" checked> Âm báo</label>
+  <label><input type="checkbox" id="optOnlyIn"> Chỉ tiền vào</label>
+  <button id="btnNotify">Bật thông báo desktop</button>
+</header>
+<div class="sum">
+  <div>Tiền vào hôm nay: <b id="sumIn">0</b></div>
+  <div>Số giao dịch vào: <b id="cntIn">0</b></div>
+</div>
+<main id="list"><div class="empty">Đang chờ thông báo từ điện thoại…</div></main>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = n => n.toLocaleString("vi-VN");
+const seen = new Set();
+let items = [];
+
+// Ghi nhớ tuỳ chọn
+for (const k of ["optSpeak", "optBeep", "optOnlyIn"]) {
+  const v = localStorage.getItem(k);
+  if (v !== null) $(k).checked = v === "1";
+  $(k).onchange = () => { localStorage.setItem(k, $(k).checked ? "1" : "0"); render(); };
+}
+
+function updateNotifyBtn() {
+  if (!("Notification" in window)) { $("btnNotify").hidden = true; return; }
+  const p = Notification.permission;
+  $("btnNotify").textContent = p === "granted" ? "Thông báo desktop: BẬT" : p === "denied" ? "Thông báo bị chặn" : "Bật thông báo desktop";
+}
+$("btnNotify").onclick = async () => {
+  // Bấm nút cũng "mở khoá" âm thanh cho trang (Chrome chặn âm thanh khi chưa tương tác)
+  audio().resume();
+  if ("Notification" in window && Notification.permission === "default") await Notification.requestPermission();
+  updateNotifyBtn();
+};
+document.addEventListener("click", () => audio().resume(), { once: true });
+updateNotifyBtn();
+
+let ctx;
+function audio() { return ctx ||= new (window.AudioContext || window.webkitAudioContext)(); }
+function beep() {
+  const a = audio(), t = a.currentTime;
+  [880, 1320].forEach((f, i) => {
+    const o = a.createOscillator(), g = a.createGain();
+    o.frequency.value = f; o.connect(g); g.connect(a.destination);
+    g.gain.setValueAtTime(0.0001, t + i * 0.15);
+    g.gain.exponentialRampToValueAtTime(0.3, t + i * 0.15 + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.15 + 0.14);
+    o.start(t + i * 0.15); o.stop(t + i * 0.15 + 0.15);
+  });
+}
+function speak(text) {
+  if (!("speechSynthesis" in window)) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "vi-VN";
+  const vi = speechSynthesis.getVoices().find(v => v.lang.startsWith("vi"));
+  if (vi) u.voice = vi;
+  speechSynthesis.speak(u);
+}
+
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c])); }
+function timeOf(ev) { return new Date(ev.postedAt || ev.receivedAt); }
+function isToday(d) { const n = new Date(); return d.toDateString() === n.toDateString(); }
+
+function render(newId) {
+  const onlyIn = $("optOnlyIn").checked;
+  const shown = items.filter(ev => !onlyIn || ev.amount > 0);
+  $("list").innerHTML = shown.length ? shown.map(ev => {
+    const a = typeof ev.amount === "number" ? ev.amount : null;
+    const d = timeOf(ev);
+    return `<div class="item${ev.id === newId ? " new" : ""}">
+      <div><span class="app">${esc(ev.app || ev.package)}</span>${ev.test ? " · <i>gửi thử</i>" : ""}
+        <div class="meta">${d.toLocaleTimeString("vi-VN")} ${isToday(d) ? "" : d.toLocaleDateString("vi-VN")}
+          ${ev.balance != null ? " · Số dư: " + fmt(ev.balance) + " ₫" : ""}${ev.device ? " · " + esc(ev.device) : ""}</div></div>
+      <div class="amt ${a == null ? "" : a >= 0 ? "in" : "out"}">${a == null ? "" : (a >= 0 ? "+" : "") + fmt(a) + " ₫"}</div>
+      ${ev.description ? `<div class="desc">${esc(ev.description)}</div>` : ""}
+      <div class="raw">${esc([ev.title, ev.text].filter(Boolean).join("\n"))}</div>
+    </div>`;
+  }).join("") : '<div class="empty">Chưa có giao dịch nào.</div>';
+
+  const today = items.filter(ev => ev.amount > 0 && !ev.test && isToday(timeOf(ev)));
+  $("sumIn").textContent = fmt(today.reduce((s, ev) => s + ev.amount, 0)) + " ₫";
+  $("cntIn").textContent = today.length;
+}
+
+function add(ev, live) {
+  if (seen.has(ev.id)) return;
+  seen.add(ev.id);
+  items.unshift(ev);
+  items.length = Math.min(items.length, 300);
+  render(live ? ev.id : null);
+  if (!live) return;
+  if ($("optOnlyIn").checked && !(ev.amount > 0)) return;
+
+  const a = typeof ev.amount === "number" ? ev.amount : null;
+  const head = a == null ? (ev.title || "Thông báo mới") : (a >= 0 ? "+" : "") + fmt(a) + " ₫";
+  if ($("optBeep").checked) try { beep(); } catch {}
+  if ($("optSpeak").checked && a != null)
+    speak((a >= 0 ? "Đã nhận " : "Đã trừ ") + fmt(Math.abs(a)) + " đồng" + (ev.app ? ", " + ev.app : ""));
+  if ("Notification" in window && Notification.permission === "granted") {
+    const n = new Notification(head + " · " + (ev.app || ""), {
+      body: ev.description || ev.text || "", tag: "bank-" + ev.id, requireInteraction: false,
+    });
+    n.onclick = () => { window.focus(); n.close(); };
+  }
+  document.title = head + " – Biến động số dư";
+  setTimeout(() => document.title = "Biến động số dư", 15000);
+}
+
+fetch("/api/history").then(r => r.json()).then(list => { list.forEach(ev => add(ev, false)); render(); });
+
+function connect() {
+  const es = new EventSource("/events");
+  es.onopen = () => $("dot").classList.add("on");
+  es.onmessage = e => add(JSON.parse(e.data), true);
+  es.onerror = () => $("dot").classList.remove("on"); // EventSource tự kết nối lại
+}
+connect();
+</script>
+</body>
+</html>
