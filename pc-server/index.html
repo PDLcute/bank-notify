@@ -31,6 +31,9 @@
   .meta { color:var(--muted); font-size:13px; }
   .raw { grid-column:1/-1; color:var(--muted); font-size:13px; white-space:pre-wrap; word-break:break-word; }
   .desc { grid-column:1/-1; }
+  select { font:inherit; padding:5px 8px; border-radius:6px; border:1px solid var(--line); background:var(--card); color:var(--text); max-width:260px; }
+  #voiceWarn { margin:12px 20px 0; padding:10px 14px; border-radius:8px; background:#fff7e0; color:#6b4e00; font-size:14px; }
+  @media (prefers-color-scheme: dark) { #voiceWarn { background:#3a3115; color:#f5d98b; } }
   .empty { color:var(--muted); text-align:center; padding:60px 0; }
 </style>
 </head>
@@ -38,10 +41,14 @@
 <header>
   <h1><span id="dot" class="dot"></span>Biến động số dư</h1>
   <label><input type="checkbox" id="optSpeak" checked> Đọc số tiền</label>
-  <label><input type="checkbox" id="optBeep" checked> Âm báo</label>
+  <select id="voice" title="Giọng đọc"></select>
+  <button id="btnTest">Nghe thử</button>
+  <label><input type="checkbox" id="optBeep" checked> Tiếng ting</label>
   <label><input type="checkbox" id="optOnlyIn"> Chỉ tiền vào</label>
   <button id="btnNotify">Bật thông báo desktop</button>
 </header>
+<div id="voiceWarn" hidden>Máy tính chưa có giọng đọc tiếng Việt nên đang dùng giọng Google online (cần Internet).
+  Muốn đọc offline: Windows Settings → Time &amp; language → Speech → <b>Add voices</b> → chọn <b>Tiếng Việt</b>, rồi tải lại trang này.</div>
 <div class="sum">
   <div>Tiền vào hôm nay: <b id="sumIn">0</b></div>
   <div>Số giao dịch vào: <b id="cntIn">0</b></div>
@@ -88,14 +95,68 @@ function beep() {
     o.start(t + i * 0.15); o.stop(t + i * 0.15 + 0.15);
   });
 }
+// ---- Đọc số thành chữ tiếng Việt: 1500000 -> "một triệu năm trăm nghìn" ----
+const DIGITS = ["không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"];
+function readTriple(n, full) {
+  const h = Math.floor(n / 100), t = Math.floor(n / 10) % 10, u = n % 10, out = [];
+  if (h > 0 || full) out.push(DIGITS[h], "trăm");
+  if (t === 0) { if (u > 0 && out.length) out.push("linh"); }
+  else if (t === 1) out.push("mười");
+  else out.push(DIGITS[t], "mươi");
+  if (u > 0) out.push(u === 5 && t > 0 ? "lăm" : u === 1 && t > 1 ? "mốt" : u === 4 && t > 1 ? "tư" : DIGITS[u]);
+  return out.join(" ");
+}
+function readBelowBillion(n, full) {
+  const groups = [[Math.floor(n / 1e6), "triệu"], [Math.floor(n / 1e3) % 1000, "nghìn"], [n % 1000, ""]], out = [];
+  for (const [g, name] of groups) {
+    if (g === 0) continue;
+    out.push(readTriple(g, full || out.length > 0) + (name ? " " + name : ""));
+  }
+  return out.join(" ");
+}
+function numToWords(n) {
+  n = Math.floor(Math.abs(n));
+  if (n === 0) return "không";
+  if (n < 1e9) return readBelowBillion(n, false);
+  const rest = n % 1e9;
+  return numToWords(Math.floor(n / 1e9)) + " tỷ" + (rest ? " " + readBelowBillion(rest, true) : "");
+}
+
+// ---- Giọng đọc ----
+const GOOGLE = "__google__";
+function viVoices() { return ("speechSynthesis" in window ? speechSynthesis.getVoices() : []).filter(v => /^vi/i.test(v.lang)); }
+function fillVoices() {
+  const sel = $("voice"), saved = localStorage.getItem("voice"), list = viVoices();
+  sel.innerHTML = list.map(v => `<option value="${esc(v.name)}">${esc(v.name)}</option>`).join("") +
+    `<option value="${GOOGLE}">Google tiếng Việt (online)</option>`;
+  sel.value = [...sel.options].some(o => o.value === saved) ? saved : list.length ? list[0].name : GOOGLE;
+  $("voiceWarn").hidden = list.length > 0;
+}
+if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = fillVoices;
+setTimeout(fillVoices, 0);
+$("voice").onchange = () => localStorage.setItem("voice", $("voice").value);
+
+let audioQueue = Promise.resolve();
+function speakGoogle(text) {
+  // Giọng tiếng Việt online của Google Dịch (chỉ gửi câu cần đọc)
+  audioQueue = audioQueue.then(() => new Promise(done => {
+    const a = new Audio("https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=vi&q=" + encodeURIComponent(text));
+    a.onended = a.onerror = done;
+    a.play().catch(done);
+  }));
+}
 function speak(text) {
-  if (!("speechSynthesis" in window)) return;
+  const name = $("voice").value;
+  const v = viVoices().find(v => v.name === name);
+  if (!v) return speakGoogle(text);
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = "vi-VN";
-  const vi = speechSynthesis.getVoices().find(v => v.lang.startsWith("vi"));
-  if (vi) u.voice = vi;
+  u.lang = "vi-VN"; u.voice = v; u.rate = 1;
   speechSynthesis.speak(u);
 }
+function sayAmount(a, app) {
+  speak((a >= 0 ? "Đã nhận " : "Đã trừ ") + numToWords(a) + " đồng" + (app ? ", " + app : ""));
+}
+$("btnTest").onclick = () => { audio().resume(); sayAmount(1500000, "MB Bank"); };
 
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c])); }
 function timeOf(ev) { return new Date(ev.postedAt || ev.receivedAt); }
@@ -135,7 +196,7 @@ function add(ev, live) {
   const head = a == null ? (ev.title || "Thông báo mới") : (a >= 0 ? "+" : "") + fmt(a) + " ₫";
   if ($("optBeep").checked) try { beep(); } catch {}
   if ($("optSpeak").checked && a != null)
-    speak((a >= 0 ? "Đã nhận " : "Đã trừ ") + fmt(Math.abs(a)) + " đồng" + (ev.app ? ", " + ev.app : ""));
+    sayAmount(a, ev.app);
   if ("Notification" in window && Notification.permission === "granted") {
     const n = new Notification(head + " · " + (ev.app || ""), {
       body: ev.description || ev.text || "", tag: "bank-" + ev.id, requireInteraction: false,
