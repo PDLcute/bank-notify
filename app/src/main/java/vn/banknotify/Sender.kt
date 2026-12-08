@@ -75,6 +75,7 @@ object Sender {
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             conn.setRequestProperty("X-Token", Config.token(ctx))
+            conn.setRequestProperty("ngrok-skip-browser-warning", "1") // bỏ trang cảnh báo của ngrok miễn phí
             conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             if (code !in 200..299) throw RuntimeException("HTTP $code" + if (code == 401) " (sai mã bí mật)" else "")

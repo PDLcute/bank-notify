@@ -5,3 +5,5 @@ local.properties
 *.iml
 pc-server/history.jsonl
 pc-server/token.txt
+pc-server/ngrok-domain.txt
+pc-server/ngrok.exe

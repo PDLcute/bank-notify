@@ -74,8 +74,17 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    PROXY_HEADERS = ("X-Forwarded-For", "Forwarded", "X-Real-IP", "Cf-Connecting-Ip", "X-Original-Host")
+
     def is_local(self):
+        # Qua ngrok/tunnel, yêu cầu tới từ 127.0.0.1 nhưng có header chuyển tiếp -> coi là từ Internet
+        if any(self.headers.get(h) for h in self.PROXY_HEADERS):
+            return False
         return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+    def client_ip(self):
+        fwd = self.headers.get("X-Forwarded-For") or self.headers.get("Cf-Connecting-Ip")
+        return fwd.split(",")[0].strip() if fwd else self.client_address[0]
 
     def do_GET(self):
         path = self.path.split("?")[0]
@@ -119,7 +128,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.split("?")[0] != "/api/notify":
             return self.send(404, '{"error":"not found"}')
         if not secrets.compare_digest(self.headers.get("X-Token", ""), self.token):
-            print(f"[!] Sai mã bí mật từ {self.client_address[0]}")
+            print(f"[!] Sai mã bí mật từ {self.client_ip()}")
             return self.send(401, '{"error":"bad token"}')
         try:
             n = int(self.headers.get("Content-Length", "0"))
@@ -128,7 +137,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
         except ValueError:
             return self.send(400, '{"error":"bad json"}')
-        ev["from"] = self.client_address[0]
+        ev["from"] = self.client_ip()
         add_event(ev)
         amt = ev.get("amount")
         print(f"[+] {ev.get('app')}: {amt:+,} VND" if isinstance(amt, (int, float)) else f"[+] {ev.get('app')}: {ev.get('title')}")
@@ -147,7 +156,7 @@ def main():
         if os.path.exists(token_file):
             a.token = open(token_file, encoding="utf-8").read().strip()
         else:
-            a.token = secrets.token_hex(4)
+            a.token = secrets.token_hex(8)
             with open(token_file, "w", encoding="utf-8") as f:
                 f.write(a.token)
     Handler.token = a.token
@@ -161,6 +170,9 @@ def main():
     print(f"     Mã bí mật: {a.token}")
     print(f"  Mở Chrome trên máy này: http://localhost:{a.port}")
     print("=" * 56)
+    if len(a.token) < 12:
+        print("  (!) Mã bí mật ngắn. Nếu dùng qua Internet (ngrok), hãy xoá token.txt")
+        print("      rồi chạy lại để tạo mã dài hơn, và nhập mã mới vào điện thoại.")
     if a.open:
         threading.Timer(1, webbrowser.open, [f"http://localhost:{a.port}"]).start()
     try:
