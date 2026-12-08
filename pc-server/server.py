@@ -8,7 +8,7 @@ Chỉ dùng thư viện chuẩn của Python 3.8+, không cần pip install.
 
 Sau đó mở Chrome:  http://localhost:8787
 """
-import argparse, json, os, queue, secrets, socket, threading, time
+import argparse, json, webbrowser, os, queue, secrets, socket, threading, time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -138,6 +138,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8787)
+    ap.add_argument("--open", action="store_true", help="tự mở Chrome/trình duyệt")
     ap.add_argument("--token", default=os.environ.get("BANK_NOTIFY_TOKEN"))
     a = ap.parse_args()
 
@@ -160,6 +161,8 @@ def main():
     print(f"     Mã bí mật: {a.token}")
     print(f"  Mở Chrome trên máy này: http://localhost:{a.port}")
     print("=" * 56)
+    if a.open:
+        threading.Timer(1, webbrowser.open, [f"http://localhost:{a.port}"]).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

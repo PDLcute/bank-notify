@@ -17,6 +17,7 @@ class MainActivity : Activity() {
     private lateinit var token: EditText
     private lateinit var pkgs: EditText
     private lateinit var all: CheckBox
+    private lateinit var restrictHint: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,6 +33,15 @@ class MainActivity : Activity() {
         root.addView(status)
         root.addView(button("1. Cấp quyền đọc thông báo") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        })
+        restrictHint = TextView(this).apply {
+            textSize = 13f
+            text = "Nếu bị báo \"Cài đặt bị hạn chế\" / không bật được: bấm nút dưới → ⋮ (góc trên phải) → " +
+                "\"Cho phép cài đặt bị hạn chế\" → quay lại bấm nút 1."
+        }
+        root.addView(restrictHint)
+        root.addView(button("Mở thông tin ứng dụng (gỡ hạn chế)") {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName")))
         })
 
         root.addView(label("2. Địa chỉ máy tính (hiện khi chạy server.py):"))
@@ -97,6 +107,7 @@ class MainActivity : Activity() {
     private fun refresh() {
         val enabled = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
             ?.contains(ComponentName(this, BankNotificationListener::class.java).flattenToString()) == true
+        restrictHint.visibility = if (enabled) android.view.View.GONE else android.view.View.VISIBLE
         status.text = if (enabled) "✅ Đang lắng nghe thông báo" else "❌ Chưa cấp quyền đọc thông báo"
         logView.text = Config.logLines(this).joinToString("\n").ifEmpty { "(trống)" }
     }
