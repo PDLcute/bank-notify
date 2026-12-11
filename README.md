@@ -53,3 +53,16 @@ Chép APK sang điện thoại rồi cài (cho phép “Cài ứng dụng không
 - Trang web và lịch sử chỉ mở được từ chính máy tính đó (localhost). Điện thoại chỉ gửi được khi có đúng mã bí mật.
 - Lịch sử lưu ở `pc-server/history.jsonl` (500 dòng gần nhất hiển thị).
 - Đổi cổng: `python server.py --port 9000`, sau đó sửa địa chỉ trong app tương ứng.
+
+## Chạy trên NAS (Docker) và dùng ở mọi nơi
+
+1. Chép toàn bộ thư mục `pc-server` lên NAS, ví dụ `/docker/bank-notify`.
+2. Sửa `docker-compose.yml`:
+   - `VIEW_PASSWORD`: mật khẩu mở trang xem.
+   - Muốn dùng khi điện thoại và máy tính **khác mạng** (4G, ở công ty...): tạo tài khoản miễn phí ở ngrok.com, lấy
+     **Authtoken** (dán vào `NGROK_AUTHTOKEN`) và **tên miền cố định** trong mục Domains (thay `ten-cua-ban.ngrok-free.app`
+     ở cả `--url=` và `PUBLIC_URL`). Không cần thì xoá khối `ngrok:`.
+3. Synology: Container Manager → Project → Create → Path `/docker/bank-notify` → Use existing docker-compose.yml.
+4. Mã bí mật: xem Log của container `bank-notify` hoặc file `data/token.txt`.
+5. Điện thoại: Địa chỉ = `https://ten-cua-ban.ngrok-free.app` (dùng được mọi nơi) hoặc `http://IP-NAS:8787` (chỉ trong nhà).
+   Chrome: mở cùng địa chỉ đó, đăng nhập bằng mật khẩu xem. Qua https thì bật được thông báo desktop.

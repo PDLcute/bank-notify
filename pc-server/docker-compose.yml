@@ -1,4 +1,10 @@
 # Chạy server trên NAS (Synology Container Manager / QNAP Container Station / Docker bất kỳ)
+#
+# Có 2 dịch vụ:
+#   bank-notify : server nhận thông báo + trang xem (cổng 8787 trong mạng nhà)
+#   ngrok       : mở server ra Internet -> điện thoại 4G / máy tính ở nơi khác vẫn dùng được
+#                 (không cần mở cổng router). Không cần thì xoá cả khối "ngrok:" bên dưới.
+
 services:
   bank-notify:
     image: python:3.12-alpine
@@ -9,10 +15,21 @@ services:
     ports:
       - "8787:8787"
     environment:
-      VIEW_PASSWORD: "doi-mat-khau-nay"   # <-- ĐỔI: mật khẩu để mở trang xem trên Chrome
-      DATA_DIR: /data                      # lịch sử + mã bí mật nằm ở thư mục data/ cạnh file này
+      VIEW_PASSWORD: "doi-mat-khau-nay"                 # <-- ĐỔI: mật khẩu mở trang xem trên Chrome
+      PUBLIC_URL: "https://ten-cua-ban.ngrok-free.app"  # <-- ĐỔI: giống NGROK_DOMAIN bên dưới (chỉ để hiện trong Log)
+      DATA_DIR: /data
       TZ: Asia/Ho_Chi_Minh
       PYTHONUNBUFFERED: "1"
     volumes:
       - ./:/app:ro
       - ./data:/data
+
+  ngrok:
+    image: ngrok/ngrok:latest
+    container_name: bank-notify-ngrok
+    restart: unless-stopped
+    depends_on:
+      - bank-notify
+    command: ["http", "--url=ten-cua-ban.ngrok-free.app", "bank-notify:8787"]   # <-- ĐỔI tên miền ngrok
+    environment:
+      NGROK_AUTHTOKEN: "dan-authtoken-ngrok-vao-day"    # <-- ĐỔI: lấy ở dashboard.ngrok.com > Your Authtoken

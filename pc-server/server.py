@@ -221,6 +221,9 @@ def main():
         secret = open(secret_file).read().strip().encode()
         Handler.cookie_value = hmac.new(secret, a.view_password.encode(), hashlib.sha256).hexdigest()
 
+    public_url = os.environ.get("PUBLIC_URL", "").strip().rstrip("/")
+    if "ten-cua-ban" in public_url:
+        public_url = ""
     if a.view_password in ("doi-mat-khau-nay", "change-me"):
         raise SystemExit("Hãy đổi VIEW_PASSWORD trong docker-compose.yml trước khi chạy.")
     in_docker = os.path.exists("/.dockerenv")
@@ -237,6 +240,10 @@ def main():
         print(f"  Mở Chrome trên máy này: http://localhost:{a.port}")
     if a.view_password:
         print(f"  Máy khác trong mạng: http://{host}:{a.port} (đăng nhập bằng mật khẩu xem)")
+    if public_url:
+        print("  ---- Dùng ở mọi nơi (khác mạng, 4G) ----")
+        print(f"     Địa chỉ cho điện thoại : {public_url}")
+        print(f"     Trang xem trên Chrome  : {public_url}  (đăng nhập bằng mật khẩu xem)")
     print(f"  Dữ liệu lưu tại: {DATA_DIR}")
     print("=" * 56)
     if len(a.token) < 12:
