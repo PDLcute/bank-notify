@@ -1,0 +1,18 @@
+# Chạy server trên NAS (Synology Container Manager / QNAP Container Station / Docker bất kỳ)
+services:
+  bank-notify:
+    image: python:3.12-alpine
+    container_name: bank-notify
+    restart: unless-stopped
+    working_dir: /app
+    command: ["python", "server.py"]
+    ports:
+      - "8787:8787"
+    environment:
+      VIEW_PASSWORD: "doi-mat-khau-nay"   # <-- ĐỔI: mật khẩu để mở trang xem trên Chrome
+      DATA_DIR: /data                      # lịch sử + mã bí mật nằm ở thư mục data/ cạnh file này
+      TZ: Asia/Ho_Chi_Minh
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./:/app:ro
+      - ./data:/data

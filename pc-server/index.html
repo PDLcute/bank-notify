@@ -50,6 +50,9 @@
 </header>
 <div id="voiceWarn" hidden>Đang dùng giọng tiếng Việt online của Google (cần Internet). Không cần cài thêm gì, bấm "Nghe thử" để kiểm tra.
 </div>
+<div id="secureWarn" hidden style="margin:12px 20px 0;padding:10px 14px;border-radius:8px;background:#e8f0fe;color:#1a3d7c;font-size:14px">
+  Chrome chỉ cho bật <b>thông báo desktop</b> trên https hoặc localhost (giọng đọc và tiếng ting vẫn chạy bình thường).
+  Cách bật nhanh: mở <b>chrome://flags/#unsafely-treat-insecure-origin-as-secure</b>, dán <b id="originTxt"></b> vào ô, chọn Enabled, bấm Relaunch.</div>
 <div class="sum">
   <div>Tiền vào hôm nay: <b id="sumIn">0</b></div>
   <div>Số giao dịch vào: <b id="cntIn">0</b></div>
@@ -79,6 +82,7 @@ $("btnNotify").onclick = async () => {
   audio().resume();
   if ("Notification" in window && Notification.permission === "default") await Notification.requestPermission();
   updateNotifyBtn();
+if (!window.isSecureContext) { $("secureWarn").hidden = false; $("originTxt").textContent = location.origin; }
 };
 document.addEventListener("click", () => audio().resume(), { once: true });
 updateNotifyBtn();

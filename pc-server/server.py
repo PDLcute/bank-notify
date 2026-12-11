@@ -8,11 +8,14 @@ Chỉ dùng thư viện chuẩn của Python 3.8+, không cần pip install.
 
 Sau đó mở Chrome:  http://localhost:8787
 """
-import argparse, json, webbrowser, os, queue, secrets, socket, threading, time
+import argparse, hmac, hashlib, json, webbrowser, os, queue, secrets, socket, threading, time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-HISTORY_FILE = os.path.join(HERE, "history.jsonl")
+# Thư mục lưu dữ liệu (lịch sử, mã bí mật). Trên NAS/Docker đặt DATA_DIR=/data
+DATA_DIR = os.environ.get("DATA_DIR") or HERE
+os.makedirs(DATA_DIR, exist_ok=True)
+HISTORY_FILE = os.path.join(DATA_DIR, "history.jsonl")
 MAX_HISTORY = 500
 
 clients = set()           # các tab Chrome đang mở (mỗi tab 1 queue)
@@ -59,8 +62,21 @@ def lan_ip():
         s.close()
 
 
+LOGIN_PAGE = """<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Đăng nhập</title>
+<style>body{font:16px system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0;background:#f5f6f8}
+form{background:#fff;padding:28px;border-radius:12px;box-shadow:0 2px 12px #0001;display:grid;gap:12px;width:280px}
+input,button{font:inherit;padding:9px 12px;border-radius:8px;border:1px solid #d1d5db}button{background:#0a7d3c;color:#fff;border:0;cursor:pointer}
+.err{color:#c0262d;font-size:14px}</style></head><body>
+<form method="post" action="/login"><b>Biến động số dư</b>%s
+<input type="password" name="password" placeholder="Mật khẩu xem" autofocus required>
+<button>Đăng nhập</button></form></body></html>"""
+
+
 class Handler(BaseHTTPRequestHandler):
     token = ""
+    view_password = ""   # đặt mật khẩu -> xem được từ máy khác (NAS); để trống -> chỉ localhost
+    cookie_value = ""
 
     def log_message(self, fmt, *args):
         pass  # tắt log mặc định cho gọn
@@ -86,11 +102,35 @@ class Handler(BaseHTTPRequestHandler):
         fwd = self.headers.get("X-Forwarded-For") or self.headers.get("Cf-Connecting-Ip")
         return fwd.split(",")[0].strip() if fwd else self.client_address[0]
 
+    def logged_in(self):
+        if not self.view_password:
+            return False
+        for part in self.headers.get("Cookie", "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == "bn_session" and hmac.compare_digest(v, self.cookie_value):
+                return True
+        return False
+
+    def redirect(self, to, cookie=None):
+        self.send_response(303)
+        self.send_header("Location", to)
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_GET(self):
         path = self.path.split("?")[0]
-        # Trang web và lịch sử chỉ mở được từ chính máy tính này
-        if not self.is_local():
-            return self.send(403, '{"error":"chỉ truy cập từ localhost"}')
+        if path == "/login":
+            if not self.view_password:
+                return self.send(403, "Chưa đặt mật khẩu xem (VIEW_PASSWORD)", "text/plain; charset=utf-8")
+            err = '<div class="err">Sai mật khẩu</div>' if "err" in self.path else ""
+            return self.send(200, LOGIN_PAGE % err, "text/html; charset=utf-8")
+        # Trang web và lịch sử: mở từ chính máy chạy server, hoặc đã đăng nhập bằng mật khẩu
+        if not (self.is_local() or self.logged_in()):
+            if self.view_password and path == "/":
+                return self.redirect("/login")
+            return self.send(403, '{"error":"cần đăng nhập"}')
         if path == "/":
             with open(os.path.join(HERE, "index.html"), "rb") as f:
                 return self.send(200, f.read(), "text/html; charset=utf-8")
@@ -125,6 +165,16 @@ class Handler(BaseHTTPRequestHandler):
                 clients.discard(q)
 
     def do_POST(self):
+        if self.path.split("?")[0] == "/login" and self.view_password:
+            n = int(self.headers.get("Content-Length", "0"))
+            from urllib.parse import parse_qs
+            pw = parse_qs(self.rfile.read(min(n, 2000)).decode("utf-8")).get("password", [""])[0]
+            if not hmac.compare_digest(pw.encode(), self.view_password.encode()):
+                print(f"[!] Sai mật khẩu xem từ {self.client_ip()}")
+                time.sleep(1)  # làm chậm dò mật khẩu
+                return self.redirect("/login?err=1")
+            secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+            return self.redirect("/", f"bn_session={self.cookie_value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000{secure}")
         if self.path.split("?")[0] != "/api/notify":
             return self.send(404, '{"error":"not found"}')
         if not secrets.compare_digest(self.headers.get("X-Token", ""), self.token):
@@ -146,12 +196,14 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--port", type=int, default=8787)
+    ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8787)))
+    ap.add_argument("--view-password", default=os.environ.get("VIEW_PASSWORD", ""),
+                    help="mật khẩu để xem trang từ máy khác (dùng khi chạy trên NAS)")
     ap.add_argument("--open", action="store_true", help="tự mở Chrome/trình duyệt")
     ap.add_argument("--token", default=os.environ.get("BANK_NOTIFY_TOKEN"))
     a = ap.parse_args()
 
-    token_file = os.path.join(HERE, "token.txt")
+    token_file = os.path.join(DATA_DIR, "token.txt")
     if not a.token:
         if os.path.exists(token_file):
             a.token = open(token_file, encoding="utf-8").read().strip()
@@ -160,15 +212,32 @@ def main():
             with open(token_file, "w", encoding="utf-8") as f:
                 f.write(a.token)
     Handler.token = a.token
+    Handler.view_password = a.view_password
+    if a.view_password:
+        secret_file = os.path.join(DATA_DIR, "secret.key")
+        if not os.path.exists(secret_file):
+            with open(secret_file, "w") as f:
+                f.write(secrets.token_hex(32))
+        secret = open(secret_file).read().strip().encode()
+        Handler.cookie_value = hmac.new(secret, a.view_password.encode(), hashlib.sha256).hexdigest()
+
+    if a.view_password in ("doi-mat-khau-nay", "change-me"):
+        raise SystemExit("Hãy đổi VIEW_PASSWORD trong docker-compose.yml trước khi chạy.")
+    in_docker = os.path.exists("/.dockerenv")
+    host = "<IP-cua-NAS>" if in_docker else lan_ip()
 
     load_history()
     srv = ThreadingHTTPServer(("0.0.0.0", a.port), Handler)
     srv.daemon_threads = True
     print("=" * 56)
-    print(f"  Nhập vào app trên điện thoại:")
-    print(f"     Địa chỉ : http://{lan_ip()}:{a.port}")
+    print("  Nhập vào app trên điện thoại:")
+    print(f"     Địa chỉ : http://{host}:{a.port}")
     print(f"     Mã bí mật: {a.token}")
-    print(f"  Mở Chrome trên máy này: http://localhost:{a.port}")
+    if not in_docker:
+        print(f"  Mở Chrome trên máy này: http://localhost:{a.port}")
+    if a.view_password:
+        print(f"  Máy khác trong mạng: http://{host}:{a.port} (đăng nhập bằng mật khẩu xem)")
+    print(f"  Dữ liệu lưu tại: {DATA_DIR}")
     print("=" * 56)
     if len(a.token) < 12:
         print("  (!) Mã bí mật ngắn. Nếu dùng qua Internet (ngrok), hãy xoá token.txt")

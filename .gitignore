@@ -7,3 +7,6 @@ pc-server/history.jsonl
 pc-server/token.txt
 pc-server/ngrok-domain.txt
 pc-server/ngrok.exe
+pc-server/data/*
+!pc-server/data/.gitkeep
+__pycache__/
